@@ -39,6 +39,37 @@ export function cfsOrcaPresetMatches(preset: CfsOrcaPreset, query: string): bool
     return words.every((word) => text.includes(word))
 }
 
+/** The user's presets read back from Mainsail's settings: valid, unique IDs only. */
+export function cfsOrcaUserPresets(value: unknown): CfsOrcaPreset[] {
+    if (!Array.isArray(value)) return []
+    const byId = new Map<string, CfsOrcaPreset>()
+    for (const item of value) {
+        const id = String(item?.id ?? '').trim()
+        if (!id || !cfsOrcaIdValid(id)) continue
+        byId.set(id, {
+            id,
+            name: String(item?.name ?? '').trim() || id,
+            type: String(item?.type ?? '')
+                .trim()
+                .toUpperCase(),
+            vendor: String(item?.vendor ?? '').trim(),
+            user: true,
+        })
+    }
+    return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Kalico's preset list plus the user's own presets; a user preset with a known ID replaces it. */
+export function cfsOrcaPresetsWithUser(
+    presets: CfsOrcaPreset[] | undefined,
+    user: CfsOrcaPreset[] | undefined
+): CfsOrcaPreset[] {
+    const byId = new Map<string, CfsOrcaPreset>()
+    for (const preset of presets ?? []) byId.set(preset.id, preset)
+    for (const preset of user ?? []) byId.set(preset.id, { ...preset, user: true })
+    return Array.from(byId.values())
+}
+
 /** Presets of the filament's material first, then the others, each by name. */
 export function cfsOrcaPresetsFor(presets: CfsOrcaPreset[] | undefined, material: string): CfsOrcaPreset[] {
     const type = String(material ?? '')
@@ -69,14 +100,18 @@ export function cfsOrcaCommand(
     return `_BOX_FILAMENT_ORCA_ID ID=${id} ORCA_ID=${quote(wanted)}`
 }
 
-/** Library card badge: the preset name (or the bare ID of a user preset). */
-export function cfsOrcaBadge(filament: CfsFilament): { text: string; title: string; kind?: 'info' } | null {
+/** Library card badge: the preset name (from Kalico or the user's presets), else the bare ID. */
+export function cfsOrcaBadge(
+    filament: CfsFilament,
+    presets?: CfsOrcaPreset[]
+): { text: string; title: string; kind?: 'info' } | null {
     const id = filament.orca_filament_id ?? ''
     if (!id) return null
-    const name = cfsOrcaPresetShortName(filament.orca_preset ?? '')
+    const preset = filament.orca_preset || cfsOrcaPresetName(presets, id)
+    const name = cfsOrcaPresetShortName(preset)
     return {
         text: `Orca: ${name || id}`,
-        title: `OrcaSlicer preset ${filament.orca_preset || '(your preset)'} · filament_id ${id}${
+        title: `OrcaSlicer preset ${preset || '(your preset)'} · filament_id ${id}${
             filament.orca_filament_id_custom ? ' · set by you' : ' · default'
         }`,
         ...(filament.orca_filament_id_custom ? { kind: 'info' as const } : {}),

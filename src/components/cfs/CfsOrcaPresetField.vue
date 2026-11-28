@@ -25,6 +25,7 @@
                 <v-list-item-subtitle>
                     <code>{{ item }}</code>
                     <template v-if="presetOf(item)">· {{ presetOf(item).vendor }} {{ presetOf(item).type }}</template>
+                    <template v-if="presetOf(item) && presetOf(item).user">· your preset</template>
                     <template v-if="item === defaultId">· default</template>
                 </v-list-item-subtitle>
             </v-list-item-content>
@@ -38,8 +39,9 @@ import { CfsOrcaPreset } from '@/types/cfs'
 import { cfsOrcaIdValid, cfsOrcaPresetMatches, cfsOrcaPresetsFor } from '@/plugins/cfsOrca'
 
 /**
- * OrcaSlicer preset picker: search the K2 Pro presets by name, ID, vendor or
- * type, or type the ID of your own OrcaSlicer preset (P…). Emits the ID.
+ * OrcaSlicer preset picker: search the K2 Pro presets and the user's saved
+ * presets by name, ID, vendor or type, or type the ID of any other OrcaSlicer
+ * preset (P… or U…). Emits the ID.
  */
 @Component
 export default class CfsOrcaPresetField extends Vue {
@@ -86,8 +88,9 @@ export default class CfsOrcaPresetField extends Vue {
             return fallback ? `Default: ${fallbackName}` : 'No OrcaSlicer preset: the slicer uses its generic one'
         }
         if (this.value === fallback) return 'Default preset for this filament'
+        if (this.presetOf(this.value)?.user) return 'One of your OrcaSlicer presets'
         if (this.presetOf(this.value)) return fallback ? `Changed from the default ${fallbackName}` : 'Set by you'
-        return 'Your OrcaSlicer preset (filament_id shown in its JSON, P…)'
+        return 'OrcaSlicer filament_id (P… or U…): add it under "Orca presets" to see its name'
     }
 
     onChange(value: unknown): void {

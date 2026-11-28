@@ -7,6 +7,8 @@ import {
     cfsOrcaPresetName,
     cfsOrcaPresetShortName,
     cfsOrcaPresetsFor,
+    cfsOrcaPresetsWithUser,
+    cfsOrcaUserPresets,
 } from '@/plugins/cfsOrca'
 import { CfsFilament, CfsOrcaPreset } from '@/types/cfs'
 
@@ -92,5 +94,32 @@ describe('cfsOrca', () => {
         )
         expect(custom).toMatchObject({ text: 'Orca: P637bdcb', kind: 'info' })
         expect(cfsOrcaBadge(filament({ orca_filament_id: '' }))).toBeNull()
+    })
+
+    it('reads back only valid, unique user presets', () => {
+        const user = cfsOrcaUserPresets([
+            { id: 'UMAlq1Ny', name: '3DJAKE Easy Matte PETG', type: 'petg', vendor: '3DJAKE' },
+            { id: 'UMAlq1Ny', name: 'Duplicate', type: 'PETG', vendor: '' },
+            { id: 'bad id', name: 'Invalid' },
+            { id: 'Uabc', name: '' },
+            'junk',
+        ])
+        expect(user).toEqual([
+            { id: 'UMAlq1Ny', name: 'Duplicate', type: 'PETG', vendor: '', user: true },
+            { id: 'Uabc', name: 'Uabc', type: '', vendor: '', user: true },
+        ])
+        expect(cfsOrcaUserPresets(null)).toEqual([])
+    })
+
+    it('merges user presets over the list and names them in the badge', () => {
+        const user = cfsOrcaUserPresets([{ id: 'UMAlq1Ny', name: '3DJAKE Easy Matte PETG @K2', type: 'PETG' }])
+        const merged = cfsOrcaPresetsWithUser(presets, user)
+        expect(merged).toHaveLength(4)
+        expect(merged.find((preset) => preset.id === 'UMAlq1Ny')?.user).toBe(true)
+        const badge = cfsOrcaBadge(
+            filament({ orca_filament_id: 'UMAlq1Ny', orca_filament_id_custom: true, orca_preset: '' }),
+            merged
+        )
+        expect(badge).toMatchObject({ text: 'Orca: 3DJAKE Easy Matte PETG', kind: 'info' })
     })
 })

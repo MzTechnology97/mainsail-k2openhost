@@ -208,6 +208,10 @@
                         @click="reloadLibrary">
                         <v-icon>{{ mdiRefresh }}</v-icon>
                     </v-btn>
+                    <v-btn text class="mr-1" @click="openOrcaPresets">
+                        <v-icon left>{{ mdiPrinter3dNozzleOutline }}</v-icon>
+                        Orca presets
+                    </v-btn>
                     <v-btn text class="mr-1" @click="openBrands">
                         <v-icon left>{{ mdiTagMultipleOutline }}</v-icon>
                         Brands
@@ -572,6 +576,105 @@
             </v-card>
         </v-dialog>
 
+        <v-dialog v-model="orcaPresetsDialog" max-width="620" scrollable :fullscreen="isMobile">
+            <v-card class="cfs-brands">
+                <v-card-title class="cfs-lib-title">
+                    <v-icon class="mr-2">{{ mdiPrinter3dNozzleOutline }}</v-icon>
+                    <div class="cfs-lib-heading">
+                        <div>My OrcaSlicer presets</div>
+                        <div class="cfs-lib-subtitle">{{ customOrcaPresets.length }} saved</div>
+                    </div>
+                    <v-spacer />
+                    <v-btn icon aria-label="Close OrcaSlicer presets" @click="orcaPresetsDialog = false">
+                        <v-icon>{{ mdiClose }}</v-icon>
+                    </v-btn>
+                </v-card-title>
+                <v-divider />
+                <v-card-text class="cfs-brands-body">
+                    <form class="cfs-orca-user-form" @submit.prevent="saveOrcaPreset">
+                        <v-text-field
+                            v-model.trim="orcaPresetForm.id"
+                            dense
+                            outlined
+                            hide-details="auto"
+                            label="OrcaSlicer filament_id"
+                            placeholder="UMAlq1Ny"
+                            :error-messages="orcaPresetIdError" />
+                        <v-text-field
+                            v-model.trim="orcaPresetForm.name"
+                            dense
+                            outlined
+                            hide-details="auto"
+                            label="Preset name"
+                            placeholder="3DJAKE Easy Matte PETG" />
+                        <v-combobox
+                            v-model="orcaPresetForm.type"
+                            :items="materialOptions"
+                            dense
+                            outlined
+                            hide-details
+                            label="Material" />
+                        <v-combobox
+                            v-model="orcaPresetForm.vendor"
+                            :items="brandOptions"
+                            dense
+                            outlined
+                            hide-details
+                            label="Brand" />
+                        <div class="cfs-orca-user-actions">
+                            <v-btn v-if="orcaPresetEditing" text @click="resetOrcaPresetForm">
+                                {{ $t('Buttons.Cancel') }}
+                            </v-btn>
+                            <v-btn color="primary" type="submit" :disabled="!orcaPresetFormValid">
+                                <v-icon left>{{ orcaPresetEditing ? mdiContentSave : mdiPlus }}</v-icon>
+                                {{ orcaPresetEditing ? $t('Buttons.Save') : 'Add' }}
+                            </v-btn>
+                        </div>
+                    </form>
+
+                    <div class="cfs-brands-list">
+                        <div
+                            v-for="preset in customOrcaPresets"
+                            :key="preset.id"
+                            class="cfs-brands-row cfs-brands-row--custom">
+                            <v-icon small class="cfs-brands-icon">{{ mdiPrinter3dNozzleOutline }}</v-icon>
+                            <div class="cfs-brands-text">
+                                <div class="cfs-brands-name">{{ preset.name }}</div>
+                                <div class="cfs-brands-meta">{{ orcaPresetMeta(preset) }}</div>
+                            </div>
+                            <v-btn
+                                icon
+                                small
+                                :aria-label="`Edit preset ${preset.name}`"
+                                @click="editOrcaPreset(preset)">
+                                <v-icon small>{{ mdiPencil }}</v-icon>
+                            </v-btn>
+                            <v-btn
+                                icon
+                                small
+                                :aria-label="`Delete preset ${preset.name}`"
+                                @click="deleteOrcaPreset(preset)">
+                                <v-icon small color="error">{{ mdiDelete }}</v-icon>
+                            </v-btn>
+                        </div>
+                        <p v-if="!customOrcaPresets.length" class="cfs-brands-note">
+                            No presets yet. In OrcaSlicer the filament_id is in the preset's JSON (Filament ID Fixer
+                            shows it too).
+                        </p>
+                    </div>
+                </v-card-text>
+                <v-divider />
+                <v-card-actions>
+                    <span class="cfs-brands-note">
+                        <v-icon x-small class="mr-1">{{ mdiInformationOutline }}</v-icon>
+                        Saved in Mainsail's settings on the printer. They appear by name in every OrcaSlicer preset
+                        picker; choose one there to link it to a filament. Deleting a preset here does not unlink the
+                        filaments that use it.
+                    </span>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
+
         <v-dialog v-model="confirmBrandDelete" max-width="480">
             <v-card v-if="brandDeleting" class="cfs-brands-confirm">
                 <v-card-title>Delete brand {{ brandDeleting.name }}?</v-card-title>
@@ -630,7 +733,13 @@ import {
 import CfsFilamentCard, { CfsFilamentCardBadge } from '@/components/cfs/CfsFilamentCard.vue'
 import CfsOrcaPresetField from '@/components/cfs/CfsOrcaPresetField.vue'
 import { CfsBoxState, CfsFilament, CfsFilamentLibrary, CfsOrcaPreset, CfsSlot } from '@/types/cfs'
-import { cfsOrcaBadge, cfsOrcaCommand, cfsOrcaIdValid } from '@/plugins/cfsOrca'
+import {
+    cfsOrcaBadge,
+    cfsOrcaCommand,
+    cfsOrcaIdValid,
+    cfsOrcaPresetsWithUser,
+    cfsOrcaUserPresets,
+} from '@/plugins/cfsOrca'
 import { cfsBoxNumber, cfsFilamentSource, cfsSlotLabel, cfsSlotShortLabel } from '@/plugins/cfsLabels'
 import {
     mdiArrowLeft,
@@ -745,6 +854,11 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
     orcaDialog = false
     orcaEditing: CfsFilament | null = null
     orcaValue = ''
+    /** The user's own OrcaSlicer presets (Mainsail settings). */
+    orcaPresetsDialog = false
+    orcaPresetForm: CfsOrcaPreset = { id: '', name: '', type: '', vendor: '' }
+    /** ID of the preset being edited, '' while adding. */
+    orcaPresetEditing = ''
 
     get isMobile(): boolean {
         return this.$vuetify.breakpoint.xsOnly
@@ -1062,13 +1176,74 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
         if (filament.rfid_code) badges.push({ text: `RFID ${filament.rfid_code}`, title: 'RFID material code' })
         const length = this.spoolLengthBadge(filament)
         if (length) badges.push(length)
-        const orca = cfsOrcaBadge(filament)
+        const orca = cfsOrcaBadge(filament, this.orcaPresets)
         if (orca) badges.push(orca)
         return badges
     }
 
+    get customOrcaPresets(): CfsOrcaPreset[] {
+        return cfsOrcaUserPresets(this.$store.state.gui.cfs?.customOrcaPresets)
+    }
+
     get orcaPresets(): CfsOrcaPreset[] {
-        return this.box.orca_presets ?? []
+        return cfsOrcaPresetsWithUser(this.box.orca_presets, this.customOrcaPresets)
+    }
+
+    get orcaPresetIdError(): string {
+        const id = (this.orcaPresetForm.id ?? '').trim()
+        if (!id) return ''
+        if (!cfsOrcaIdValid(id)) return 'Letters, digits, . _ + - only (max 40)'
+        if (id !== this.orcaPresetEditing && this.customOrcaPresets.some((preset) => preset.id === id)) {
+            return 'Already in your presets'
+        }
+        return ''
+    }
+
+    get orcaPresetFormValid(): boolean {
+        return !!(this.orcaPresetForm.id ?? '').trim() && !this.orcaPresetIdError
+    }
+
+    orcaPresetMeta(preset: CfsOrcaPreset): string {
+        const used = this.filaments.filter((filament) => filament.orca_filament_id === preset.id).length
+        const kind = [preset.vendor, preset.type].filter(Boolean).join(' ')
+        return [preset.id, kind, used ? `used by ${used} ${used === 1 ? 'filament' : 'filaments'}` : '']
+            .filter(Boolean)
+            .join(' · ')
+    }
+
+    openOrcaPresets(): void {
+        this.resetOrcaPresetForm()
+        this.orcaPresetsDialog = true
+    }
+
+    resetOrcaPresetForm(): void {
+        this.orcaPresetForm = { id: '', name: '', type: '', vendor: '' }
+        this.orcaPresetEditing = ''
+    }
+
+    saveCustomOrcaPresets(presets: CfsOrcaPreset[]): void {
+        const value = cfsOrcaUserPresets(presets).map(({ id, name, type, vendor }) => ({ id, name, type, vendor }))
+        this.$store.dispatch('gui/saveSetting', { name: 'cfs.customOrcaPresets', value })
+    }
+
+    saveOrcaPreset(): void {
+        if (!this.orcaPresetFormValid) return
+        const preset = { ...this.orcaPresetForm, id: this.orcaPresetForm.id.trim() }
+        const kept = this.customOrcaPresets.filter(
+            (item) => item.id !== this.orcaPresetEditing && item.id !== preset.id
+        )
+        this.saveCustomOrcaPresets([...kept, preset])
+        this.resetOrcaPresetForm()
+    }
+
+    editOrcaPreset(preset: CfsOrcaPreset): void {
+        this.orcaPresetForm = { id: preset.id, name: preset.name, type: preset.type, vendor: preset.vendor }
+        this.orcaPresetEditing = preset.id
+    }
+
+    deleteOrcaPreset(preset: CfsOrcaPreset): void {
+        this.saveCustomOrcaPresets(this.customOrcaPresets.filter((item) => item.id !== preset.id))
+        if (this.orcaPresetEditing === preset.id) this.resetOrcaPresetForm()
     }
 
     /** Default OrcaSlicer ID of the profile being edited ('' for a new one: Kalico derives it on save). */
@@ -1626,6 +1801,27 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
 
 .cfs-editor-brands-btn {
     margin-top: -4px;
+}
+
+/* My OrcaSlicer presets ----------------------------------------------------- */
+.cfs-orca-user-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.cfs-orca-user-actions {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+@media (max-width: 600px) {
+    .cfs-orca-user-form {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 /* Brands ------------------------------------------------------------------- */

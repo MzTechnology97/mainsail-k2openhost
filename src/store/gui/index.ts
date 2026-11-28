@@ -157,6 +157,7 @@ export const getDefaultState = (): GuiState => {
         },
         cfs: {
             customBrands: [],
+            customOrcaPresets: [],
         },
         navigation: {
             entries: [],
