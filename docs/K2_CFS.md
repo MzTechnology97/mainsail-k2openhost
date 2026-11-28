@@ -355,7 +355,7 @@ The editor is split into sections, with a live **preview** of the card:
 4. **Colour**: the default colour for manual slots, from the palette or a custom colour.
 5. **Pressure advance, max flow and nominal length**: pressure advance (0–2), max flow (mm³/s) and **Nominal length (m)**, the filament on a full spool of this profile. Kalico uses it to track third-party RFID spools (Bambu, QIDI), whose tags give no length. Empty means the reference length of the material, shown as placeholder: a 1 kg, 1.75 mm spool, for example PLA 335 m, PETG 327 m, ABS 400 m. Set it for another spool size or a brand that differs; system and generic profiles stay read only, use **Create custom from this**.
 6. **Advanced**: RFID material code (`1xxxxx` tag codes are normalised) and Spoolman ID.
-7. **OrcaSlicer**: the OrcaSlicer preset this filament selects, searched by name, ID, vendor or type among the K2 Pro presets (the filament's material first), or the ID of your own OrcaSlicer preset (`P…`, the `filament_id` in its JSON). Empty keeps the default (see below).
+7. **OrcaSlicer**: the OrcaSlicer preset this filament selects, searched by name, ID, vendor or type among the K2 Pro presets (the filament's material first), or one of your own OrcaSlicer presets (saved under **Orca presets**, below, or typed as an ID: `P…` or `U…`, the `filament_id` in its JSON). Empty keeps the default (see below).
 
 **OrcaSlicer preset of every filament**
 
@@ -363,6 +363,7 @@ Each filament carries the OrcaSlicer `filament_id` of its preset, the ID OrcaSli
 
 - **Default**, from Kalico (`config/k2/orca_k2pro_filament_ids.json`, generated from OrcaSlicer's profiles): the K2 Pro preset of a Creality or Generic catalog profile (`Hyper PLA` → `Hyper PLA @K2 Pro-all`), the OrcaSlicer filament-library product of a Bambu tag (`Bambulab PETG HF` → `Bambu PETG HF @System`), or a preset named like the profile. A profile without a match has none; its slots then use the generic preset of their material.
 - **Your choice**: **OrcaSlicer preset…** in a card's menu, for every profile including the read-only system ones, or the OrcaSlicer section of the editor. **Default** in that dialog, or an empty field, goes back to the default.
+- **Your own presets**: **Orca presets** in the library footer keeps a list of your OrcaSlicer presets: `filament_id` (in the preset's JSON, or shown by Filament ID Fixer), name, material and brand. Add, edit (pencil) or delete them there; they then appear by name, marked "your preset", in every OrcaSlicer preset picker. The list is stored in Mainsail's settings on the printer (namespace `mainsail`, key `cfs.customOrcaPresets`). Deleting a preset from the list does not unlink the filaments that use it.
 - The card shows **Orca: preset name** (highlighted when you set it).
 
 The ID is published per slot (`orca_filament_id` in the Box status and in Moonraker's `lane_data`). Released OrcaSlicer still picks presets by material only; the ID is used once OrcaSlicer reads it ([OrcaSlicer PR #16208](https://github.com/OrcaSlicer/OrcaSlicer/pull/16208)).

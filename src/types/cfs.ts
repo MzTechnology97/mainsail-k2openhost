@@ -72,6 +72,8 @@ export interface CfsOrcaPreset {
     name: string
     type: string
     vendor: string
+    /** One of the user's own OrcaSlicer presets, kept in Mainsail's settings. */
+    user?: boolean
 }
 
 export interface CfsFilamentLibrary {

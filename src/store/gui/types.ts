@@ -6,6 +6,7 @@ import { ServerHistoryStateJob } from '@/store/server/history/types'
 import { GuiNotificationState } from '@/store/gui/notifications/types'
 import { FileStateFile, FileStateGcodefile } from '@/store/files/types'
 import { GuiNavigationState } from '@/store/gui/navigation/types'
+import { CfsOrcaPreset } from '@/types/cfs'
 
 export interface GuiState {
     general: {
@@ -21,6 +22,8 @@ export interface GuiState {
     cfs: {
         /** Filament brands added in the CFS library, kept even without a profile using them. */
         customBrands: string[]
+        /** The user's own OrcaSlicer presets (id, name, type, vendor), offered by name in the preset picker. */
+        customOrcaPresets: CfsOrcaPreset[]
     }
     control: {
         style: 'bars' | 'circle' | 'cross'
