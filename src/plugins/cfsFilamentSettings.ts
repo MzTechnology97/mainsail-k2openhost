@@ -163,3 +163,71 @@ export function cfsPaLastCalibration(printer: Obj | null | undefined): CfsPaCali
         saved: typeof last.saved === 'string' ? last.saved : null,
     }
 }
+
+/**
+ * Adaptive pressure advance per library filament (kalico-k2pro box,
+ * adaptive_pa / pa_curve, _BOX_PA_CALIBRATE): experimental, off by default.
+ */
+
+/** Flows (mm³/s) of the box's load cell test (box ADAPTIVE_PA_FLOWS). */
+export const CFS_ADAPTIVE_PA_FLOWS = [4, 8, 12, 16, 20]
+
+/** "0.36 × flow^-0.76, min 10 mm³/s", or '' without a curve. */
+export function cfsPaCurveText(curve: Obj | null | undefined): string {
+    if (!curve || !cfsValidNumber(curve.advance) || !cfsValidNumber(curve.flow_exponent)) return ''
+    const flows = [
+        cfsValidNumber(curve.min_flow) ? `min ${Number(curve.min_flow)}` : '',
+        cfsValidNumber(curve.max_flow) ? `max ${Number(curve.max_flow)}` : '',
+    ].filter(Boolean)
+    const text = `${Number(curve.advance)} × flow^-${Number(curve.flow_exponent)}`
+    return flows.length ? `${text}, ${flows.join(', ')} mm³/s` : text
+}
+
+/** Why curve fields cannot be saved, '' when they can (all empty is fine). Mirrors box _clean_pa_curve. */
+export function cfsPaCurveError(curve: Obj): string {
+    const values = [curve.advance, curve.flow_exponent, curve.min_flow]
+    const count = values.filter(cfsValidNumber).length
+    if (count === 0 && !cfsValidNumber(curve.max_flow)) return ''
+    if (count < 3) return 'Advance, flow exponent and min flow are needed together'
+    const [advance, exponent, minFlow] = values.map(Number)
+    if (!(advance > 0 && advance <= 10)) return 'Advance: above 0, at most 10'
+    if (!(exponent > 0 && exponent < 1)) return 'Flow exponent: between 0 and 1'
+    if (!(minFlow > 0 && minFlow <= 100)) return 'Min flow: above 0, at most 100 mm³/s'
+    const maxFlow = curve.max_flow
+    if (cfsValidNumber(maxFlow) && !(Number(maxFlow) >= 2 * minFlow && Number(maxFlow) <= 500))
+        return 'Curve max flow: at least twice the min flow, at most 500 mm³/s'
+    return ''
+}
+
+/** Value for PA_CURVE=: "k,n,q0[,q1]", '' to clear, null to leave out. */
+export function cfsPaCurveParam(curve: Obj, wasSet: boolean): string | null {
+    const values = [curve.advance, curve.flow_exponent, curve.min_flow]
+    if (!cfsPaCurveError(curve) && values.every(cfsValidNumber)) {
+        if (cfsValidNumber(curve.max_flow)) values.push(curve.max_flow)
+        return values.map((value) => String(Number(value))).join(',')
+    }
+    return wasSet ? '' : null
+}
+
+/** Test flows for a filament's max flow: those not above it. */
+export function cfsAdaptivePaFlows(maxFlow: unknown): number[] {
+    return CFS_ADAPTIVE_PA_FLOWS.filter((flow) => !cfsValidNumber(maxFlow) || flow <= Number(maxFlow))
+}
+
+/** Why _BOX_PA_CALIBRATE cannot run for this library filament now, '' when it can. */
+export function cfsAdaptivePaCalibrationBlock(
+    printer: Obj | null | undefined,
+    slots: Obj[] | null | undefined,
+    filament: Obj
+): string {
+    if (filament.system) return 'Only custom profiles'
+    if (!filament.adaptive_pa) return 'Turn adaptive PA on first'
+    if (!printer?.configfile?.settings?.pa_tester) return 'Needs [pa_tester] (macros/native_mcu.cfg)'
+    const state = printer?.print_stats?.state
+    if (state === 'printing' || state === 'paused') return 'Not while printing'
+    if (printer?.webhooks?.state && printer.webhooks.state !== 'ready') return 'Klipper is not ready'
+    const slot = cfsSlotForFilament(slots, filament.id)
+    if (!slot?.loaded) return 'Load a slot with this filament first'
+    if (cfsAdaptivePaFlows(slot.max_flow).length < 3) return 'Max flow below 12 mm³/s: test it by hand'
+    return ''
+}

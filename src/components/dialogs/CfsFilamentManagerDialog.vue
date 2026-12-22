@@ -128,6 +128,37 @@
                                         <v-list-item
                                             v-if="!filament.system"
                                             :disabled="readOnly"
+                                            @click="setAdaptive(filament, !filament.adaptive_pa)">
+                                            <v-list-item-icon>
+                                                <v-icon small>{{ mdiChartBellCurve }}</v-icon>
+                                            </v-list-item-icon>
+                                            <v-list-item-title>
+                                                {{
+                                                    filament.adaptive_pa
+                                                        ? 'Turn adaptive PA off'
+                                                        : 'Turn adaptive PA on'
+                                                }}
+                                            </v-list-item-title>
+                                        </v-list-item>
+                                        <v-list-item
+                                            v-if="!filament.system && filament.adaptive_pa"
+                                            :disabled="readOnly || !!adaptiveBlock(filament)"
+                                            @click="askAdaptiveCalibration(filament)">
+                                            <v-list-item-icon>
+                                                <v-icon small>{{ mdiChartBellCurveCumulative }}</v-icon>
+                                            </v-list-item-icon>
+                                            <v-list-item-content>
+                                                <v-list-item-title>
+                                                    {{ filament.pa_curve ? 'Recalibrate' : 'Calibrate' }} adaptive PA…
+                                                </v-list-item-title>
+                                                <v-list-item-subtitle v-if="adaptiveBlock(filament)">
+                                                    {{ adaptiveBlock(filament) }}
+                                                </v-list-item-subtitle>
+                                            </v-list-item-content>
+                                        </v-list-item>
+                                        <v-list-item
+                                            v-if="!filament.system"
+                                            :disabled="readOnly"
                                             @click="edit(filament)">
                                             <v-list-item-icon>
                                                 <v-icon small>{{ mdiPencil }}</v-icon>
@@ -395,6 +426,64 @@
                                 </section>
 
                                 <section class="cfs-editor-section">
+                                    <h3>Adaptive pressure advance (experimental)</h3>
+                                    <v-switch
+                                        v-model="form.adaptive_pa"
+                                        dense
+                                        inset
+                                        hide-details
+                                        class="mt-0 mb-2"
+                                        label="Pressure advance follows the flow" />
+                                    <p class="text-caption mb-3">
+                                        When on, loading a slot with this filament sets the curve below instead of the
+                                        single value. Without a curve the slot keeps the single value, and the printer
+                                        offers to measure one with the nozzle load cell at the next load while idle
+                                        (needs [pa_tester]). Clear all fields to delete the curve.
+                                    </p>
+                                    <div class="cfs-editor-grid">
+                                        <v-text-field
+                                            v-model.number="form.pa_advance"
+                                            dense
+                                            outlined
+                                            type="number"
+                                            step="0.01"
+                                            label="Advance"
+                                            hint="PA at 1 mm³/s"
+                                            persistent-hint />
+                                        <v-text-field
+                                            v-model.number="form.pa_flow_exponent"
+                                            dense
+                                            outlined
+                                            type="number"
+                                            step="0.01"
+                                            label="Flow exponent"
+                                            hint="Between 0 and 1"
+                                            persistent-hint />
+                                        <v-text-field
+                                            v-model.number="form.pa_min_flow"
+                                            dense
+                                            outlined
+                                            type="number"
+                                            step="0.5"
+                                            label="Min flow (mm³/s)"
+                                            hint="PA stays flat below it"
+                                            persistent-hint />
+                                        <v-text-field
+                                            v-model.number="form.pa_max_flow"
+                                            dense
+                                            outlined
+                                            type="number"
+                                            step="1"
+                                            label="Curve max flow (mm³/s)"
+                                            hint="Optional: 50 when empty"
+                                            persistent-hint />
+                                    </div>
+                                    <p v-if="formCurveError" class="error--text text-caption mt-2 mb-0">
+                                        {{ formCurveError }}
+                                    </p>
+                                </section>
+
+                                <section class="cfs-editor-section">
                                     <cfs-color-picker v-model="form.color" label="Default colour for manual slots" />
                                 </section>
 
@@ -612,6 +701,46 @@
             :box="box"
             @show-result="showCalibrationResult = true" />
         <cfs-pa-result-dialog v-model="showCalibrationResult" :box="box" />
+        <v-dialog v-model="adaptiveDialog" max-width="480">
+            <v-card v-if="adaptiveFilament">
+                <v-card-title class="text-subtitle-1">
+                    <v-icon left color="primary">{{ mdiChartBellCurveCumulative }}</v-icon>
+                    Calibrate adaptive pressure advance
+                </v-card-title>
+                <v-card-text>
+                    <p class="mb-2">
+                        <strong>{{ adaptiveFilament.name || adaptiveFilament.id }}</strong>
+                        in {{ adaptivePlan.slot }}
+                    </p>
+                    <ul class="cfs-adaptive-plan mb-3">
+                        <li>Moves to the wastebin at the back.</li>
+                        <li>
+                            Heats the nozzle to
+                            <strong>
+                                {{ adaptivePlan.temperature !== null ? `${adaptivePlan.temperature} °C` : '—' }}
+                            </strong>
+                            and extrudes in place at {{ adaptivePlan.flows }} mm³/s while the load cell measures.
+                        </li>
+                        <li>Sets the nozzle back to its previous temperature.</li>
+                        <li>
+                            Saves the fitted curve in this profile and applies it. Nothing is saved if no curve fits.
+                        </li>
+                    </ul>
+                    <p v-if="adaptivePlan.curve" class="text-caption mb-0">Now: {{ adaptivePlan.curve }}</p>
+                </v-card-text>
+                <v-card-actions>
+                    <v-spacer />
+                    <v-btn text @click="adaptiveDialog = false">{{ $t('Buttons.Cancel') }}</v-btn>
+                    <v-btn
+                        color="primary"
+                        text
+                        :disabled="!!adaptiveBlock(adaptiveFilament)"
+                        @click="startAdaptiveCalibration">
+                        Start
+                    </v-btn>
+                </v-card-actions>
+            </v-card>
+        </v-dialog>
     </v-dialog>
 </template>
 
@@ -623,13 +752,18 @@ import CfsPaCalibrateDialog from '@/components/cfs/CfsPaCalibrateDialog.vue'
 import CfsPaResultDialog from '@/components/cfs/CfsPaResultDialog.vue'
 import {
     CfsPaCalibrationState,
+    cfsAdaptivePaCalibrationBlock,
+    cfsAdaptivePaFlows,
     cfsOptionalParam,
     cfsPaCalibrationState,
+    cfsPaCurveError,
+    cfsPaCurveParam,
+    cfsPaCurveText,
     cfsSlotForFilament,
 } from '@/plugins/cfsFilamentSettings'
 import CfsFilamentCard, { CfsFilamentCardBadge } from '@/components/cfs/CfsFilamentCard.vue'
 import CfsOrcaPresetField from '@/components/cfs/CfsOrcaPresetField.vue'
-import { CfsBoxState, CfsFilament, CfsFilamentLibrary, CfsOrcaPreset, CfsSlot } from '@/types/cfs'
+import { CfsBoxState, CfsFilament, CfsFilamentLibrary, CfsOrcaPreset, CfsPaCurve, CfsSlot } from '@/types/cfs'
 import { cfsOrcaBadge, cfsOrcaCommand, cfsOrcaIdValid } from '@/plugins/cfsOrca'
 import { cfsBoxNumber, cfsFilamentSource, cfsSlotLabel, cfsSlotShortLabel } from '@/plugins/cfsLabels'
 import {
@@ -641,6 +775,7 @@ import {
     mdiDatabase,
     mdiDatabaseSearch,
     mdiDelete,
+    mdiChartBellCurve,
     mdiChartBellCurveCumulative,
     mdiDotsVertical,
     mdiInformationOutline,
@@ -671,6 +806,12 @@ interface FilamentForm {
     spoolman_id: number | null
     /** OrcaSlicer preset ID (box_orca); '' = the default. */
     orca_filament_id: string
+    /** Adaptive pressure advance (box adaptive_pa / pa_curve); empty curve fields = no curve. */
+    adaptive_pa: boolean
+    pa_advance: number | null
+    pa_flow_exponent: number | null
+    pa_min_flow: number | null
+    pa_max_flow: number | null
 }
 
 interface BrandRow {
@@ -703,6 +844,7 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
     mdiDatabase = mdiDatabase
     mdiDatabaseSearch = mdiDatabaseSearch
     mdiDelete = mdiDelete
+    mdiChartBellCurve = mdiChartBellCurve
     mdiChartBellCurveCumulative = mdiChartBellCurveCumulative
     mdiDotsVertical = mdiDotsVertical
     mdiInformationOutline = mdiInformationOutline
@@ -731,11 +873,14 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
     calibrateSlot: CfsSlot | null = null
     showCalibrationResult = false
     /** PA, max flow and length of the profile when the editor opened, to clear removed values. */
-    editedValues: { pressure_advance: boolean; max_flow: boolean; nominal_length_m: boolean } = {
+    editedValues: { pressure_advance: boolean; max_flow: boolean; nominal_length_m: boolean; pa_curve: boolean } = {
         pressure_advance: false,
         max_flow: false,
         nominal_length_m: false,
+        pa_curve: false,
     }
+    adaptiveDialog = false
+    adaptiveFilament: CfsFilament | null = null
     brandsDialog = false
     newBrand = ''
     confirmBrandDelete = false
@@ -981,7 +1126,23 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
             rfid_code: this.form.rfid_code,
             spoolman_id: this.validNumber(this.form.spoolman_id) ? Number(this.form.spoolman_id) : null,
             system: false,
+            adaptive_pa: this.form.adaptive_pa,
+            pa_curve: cfsPaCurveParam(this.formCurve, false) ? this.formCurve : null,
         }
+    }
+
+    /** The editor's curve fields in the box's pa_curve form. */
+    get formCurve(): CfsPaCurve {
+        return {
+            advance: this.form.pa_advance as number,
+            flow_exponent: this.form.pa_flow_exponent as number,
+            min_flow: this.form.pa_min_flow as number,
+            max_flow: this.form.pa_max_flow,
+        }
+    }
+
+    get formCurveError(): string {
+        return cfsPaCurveError(this.formCurve)
     }
 
     get rules() {
@@ -1051,6 +1212,7 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
             rules.maxFlow(this.form.max_flow),
             rules.nominalLength(this.form.nominal_length_m),
             cfsOrcaIdValid(this.form.orca_filament_id),
+            this.formCurveError || true,
         ]
         return checks.every((check) => check === true)
     }
@@ -1276,6 +1438,11 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
             rfid_code: '',
             spoolman_id: null,
             orca_filament_id: '',
+            adaptive_pa: false,
+            pa_advance: null,
+            pa_flow_exponent: null,
+            pa_min_flow: null,
+            pa_max_flow: null,
         }
     }
 
@@ -1315,6 +1482,11 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
             rfid_code: filament.rfid_code ?? '',
             spoolman_id: filament.spoolman_id ?? null,
             orca_filament_id: filament.orca_filament_id ?? '',
+            adaptive_pa: !!filament.adaptive_pa,
+            pa_advance: filament.pa_curve?.advance ?? null,
+            pa_flow_exponent: filament.pa_curve?.flow_exponent ?? null,
+            pa_min_flow: filament.pa_curve?.min_flow ?? null,
+            pa_max_flow: filament.pa_curve?.max_flow ?? null,
         }
     }
 
@@ -1323,6 +1495,7 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
             pressure_advance: existing && this.validNumber(form.pressure_advance),
             max_flow: existing && this.validNumber(form.max_flow),
             nominal_length_m: existing && this.validNumber(form.nominal_length_m),
+            pa_curve: existing && this.validNumber(form.pa_advance),
         }
         this.form = form
         this.presetId = null
@@ -1407,6 +1580,11 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
         }
         const id = this.form.id.trim().toUpperCase()
         const existing = this.editingExisting ? this.box.filaments?.[id] : undefined
+        // Sent only when it changes (or is on for a new profile): off stays the default.
+        if (this.form.adaptive_pa !== !!existing?.adaptive_pa)
+            parts.push(`ADAPTIVE_PA=${this.form.adaptive_pa ? 1 : 0}`)
+        const curve = cfsPaCurveParam(this.formCurve, this.editedValues.pa_curve)
+        if (curve !== null) parts.push(`PA_CURVE=${curve}`)
         // A new profile has no stored ID yet: send any chosen preset (Kalico drops one equal to its default).
         const orca = cfsOrcaCommand(
             existing ?? { id, orca_filament_id: '', orca_filament_id_default: '', orca_filament_id_custom: false },
@@ -1437,6 +1615,48 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
         if (!slot || this.calibrationBlock(filament)) return
         this.calibrateSlot = slot
         this.showCalibrate = true
+    }
+
+    /** Why _BOX_PA_CALIBRATE cannot run for this profile now, '' when it can. */
+    adaptiveBlock(filament: CfsFilament): string {
+        return cfsAdaptivePaCalibrationBlock(this.$store.state.printer, this.box.slots, filament)
+    }
+
+    setAdaptive(filament: CfsFilament, on: boolean): void {
+        if (this.readOnly || filament.system) return
+        this.send(
+            `_BOX_FILAMENT_SET ID=${this.q(filament.id)} MATERIAL=${this.q(filament.material)} ADAPTIVE_PA=${on ? 1 : 0}`
+        )
+    }
+
+    askAdaptiveCalibration(filament: CfsFilament): void {
+        if (this.adaptiveBlock(filament)) return
+        this.adaptiveFilament = filament
+        this.adaptiveDialog = true
+    }
+
+    get adaptiveSlot(): CfsSlot | null {
+        const filament = this.adaptiveFilament
+        return filament ? (cfsSlotForFilament(this.box.slots, filament.id) as CfsSlot | null) : null
+    }
+
+    get adaptivePlan(): { slot: string; temperature: number | null; flows: string; curve: string } {
+        const filament = this.adaptiveFilament
+        const slot = this.adaptiveSlot
+        return {
+            slot: slot ? cfsSlotLabel(slot) : '',
+            temperature: slot?.target_temp ?? filament?.target_temp ?? null,
+            flows: cfsAdaptivePaFlows(slot?.max_flow).join(','),
+            curve: cfsPaCurveText(filament?.pa_curve),
+        }
+    }
+
+    startAdaptiveCalibration(): void {
+        const filament = this.adaptiveFilament
+        const slot = this.adaptiveSlot
+        this.adaptiveDialog = false
+        if (!filament || !slot || this.adaptiveBlock(filament)) return
+        this.send(`_BOX_PA_CALIBRATE SLOT=${slot.index}`)
     }
 
     askDelete(filament: CfsFilament): void {
@@ -1477,6 +1697,12 @@ export default class CfsFilamentManagerDialog extends Mixins(BaseMixin) {
 </script>
 
 <style scoped>
+.cfs-adaptive-plan {
+    padding-left: 18px;
+}
+.cfs-adaptive-plan li {
+    margin-bottom: 4px;
+}
 .cfs-lib-title {
     flex-wrap: nowrap;
 }

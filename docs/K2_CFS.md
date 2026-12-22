@@ -333,7 +333,7 @@ For example, searching `PETG` with the **Custom** filter lists your PETG profile
 
   <img src="images/k2-openhost/cfs-library-use-in-slot.png" alt="Use in slot" width="440">
 
-- The **⋮ menu** offers **Create custom from this** for system profiles, and **Duplicate**, **Edit** and **Delete** for custom ones.
+- The **⋮ menu** offers **Create custom from this** for system profiles, and **Duplicate**, **Edit** and **Delete** for custom ones. Custom profiles also have **Turn adaptive PA on/off** and, when it is on, **Calibrate adaptive PA…** (see [Adaptive pressure advance](#adaptive-pressure-advance-experimental)).
 - **Delete** asks for confirmation and names the slots that use the profile; those slots keep their values as manual metadata.
 
   <img src="images/k2-openhost/cfs-library-card-menu.png" alt="Profile menu" width="360">
@@ -354,8 +354,9 @@ The editor is split into sections, with a live **preview** of the card:
 3. **Temperatures**: a range slider plus minimum, target/flush and maximum fields. The target must lie inside the range.
 4. **Colour**: the default colour for manual slots, from the palette or a custom colour.
 5. **Pressure advance, max flow and nominal length**: pressure advance (0–2), max flow (mm³/s) and **Nominal length (m)**, the filament on a full spool of this profile. Kalico uses it to track third-party RFID spools (Bambu, QIDI), whose tags give no length. Empty means the reference length of the material, shown as placeholder: a 1 kg, 1.75 mm spool, for example PLA 335 m, PETG 327 m, ABS 400 m. Set it for another spool size or a brand that differs; system and generic profiles stay read only, use **Create custom from this**.
-6. **Advanced**: RFID material code (`1xxxxx` tag codes are normalised) and Spoolman ID.
-7. **OrcaSlicer**: the OrcaSlicer preset this filament selects, searched by name, ID, vendor or type among the K2 Pro presets (the filament's material first), or the ID of your own OrcaSlicer preset (`P…`, the `filament_id` in its JSON). Empty keeps the default (see below).
+6. **Adaptive pressure advance (experimental)**: a switch that turns it on for this filament, and the curve: **Advance** (PA at 1 mm³/s), **Flow exponent** (0–1), **Min flow** and an optional **Curve max flow**. Leave the curve empty to let the printer measure it; clearing all four fields deletes a saved curve.
+7. **Advanced**: RFID material code (`1xxxxx` tag codes are normalised) and Spoolman ID.
+8. **OrcaSlicer**: the OrcaSlicer preset this filament selects, searched by name, ID, vendor or type among the K2 Pro presets (the filament's material first), or the ID of your own OrcaSlicer preset (`P…`, the `filament_id` in its JSON). Empty keeps the default (see below).
 
 **OrcaSlicer preset of every filament**
 
@@ -366,6 +367,20 @@ Each filament carries the OrcaSlicer `filament_id` of its preset, the ID OrcaSli
 - The card shows **Orca: preset name** (highlighted when you set it).
 
 The ID is published per slot (`orca_filament_id` in the Box status and in Moonraker's `lane_data`). Released OrcaSlicer still picks presets by material only; the ID is used once OrcaSlicer reads it ([OrcaSlicer PR #16208](https://github.com/OrcaSlicer/OrcaSlicer/pull/16208)).
+
+**Adaptive pressure advance (experimental)**
+
+Needs Kalico with adaptive pressure advance per filament (kalico-k2pro PR #123). For the measurement it also needs the Kalico MCU firmware and `[pa_tester]`. It is off for every filament until you turn it on, so nothing changes for profiles that do not use it.
+
+With it on, pressure advance follows the flow: higher at slow, thin lines and lower at fast infill, instead of one value for the whole print. Loading a slot with that filament applies the curve. A filament without a curve keeps its single pressure advance until it is calibrated.
+
+1. **Turn it on**: **Turn adaptive PA on** in the card's ⋮ menu, or the switch in the editor. The card then shows **adaptive PA · not calibrated**.
+2. **Calibrate**: load a slot with the filament while the printer is idle. Mainsail then asks whether to calibrate it now; you can also use **Calibrate adaptive PA…** from the menu at any time. The dialog says what will happen: the head moves to the wastebin at the back, the nozzle heats to the filament's temperature and extrudes in place at 4–20 mm³/s (only up to the filament's max flow) while the nozzle load cell measures. Afterwards the nozzle goes back to its previous temperature, and the curve is saved in the profile and applied.
+3. **Check**: the card shows **adaptive PA**, with the curve in its tooltip, and the slot tile shows **PA curve**. **Edit** shows the four values; you can adjust them or paste a curve measured by hand (`TEST_PRESSURE_ADVANCE` prints it as `SET_PRESSURE_ADVANCE ADVANCE=… FLOW_EXPONENT=… MIN_FLOW=…`).
+
+During a print nothing is asked: a filament without a curve prints with its single value, and the console says how to calibrate it later. The slicer's own pressure advance line is ignored while a curve is active. **Turn adaptive PA off** goes back to the single value and keeps the curve for later.
+
+The menu item is disabled, with the reason shown, while printing, without `[pa_tester]`, when no slot with the filament is loaded, or when the filament's max flow is below 12 mm³/s (calibrate that one by hand).
 
 **Create filament** stays disabled until every field is valid. A tag with an unknown RFID code opens this editor prefilled with the tag's code and colour.
 
@@ -570,6 +585,8 @@ _BOX_RFID_READ_SLOT SLOT=<n>
 _BOX_SLOT_SET / _BOX_SLOT_CLEAR / _BOX_SLOT_ASSIGN
 _BOX_FILAMENT_SET / _BOX_FILAMENT_DELETE
 _BOX_FILAMENT_ORCA_ID ID=<filament> ORCA_ID=<id>   (RESET=1: back to the default)
+_BOX_FILAMENT_SET ID=<filament> MATERIAL=<m> ADAPTIVE_PA=<0|1> PA_CURVE=<k,n,q0[,q1]>   (empty PA_CURVE clears)
+_BOX_PA_CALIBRATE SLOT=<n>   (adaptive PA: measure and save the loaded slot's curve)
 _BOX_FILAMENT_RELOAD
 _BOX_SET_RUNOUT_SWAP ENABLE=<0|1>
 _BOX_SET_RUNOUT_ORDER ORDER=<slot>,<slot>,...   (0-based slots; ORDER=AUTO resets)

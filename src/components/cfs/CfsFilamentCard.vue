@@ -36,6 +36,9 @@
         <div v-if="showFoot" class="cfs-fcard-foot">
             <span v-if="filament.id" class="cfs-fcard-id">{{ filament.id }}</span>
             <span v-if="validNumber(filament.pressure_advance)">PA {{ filament.pressure_advance }}</span>
+            <span v-if="filament.adaptive_pa" :title="adaptiveTitle">
+                adaptive PA{{ filament.pa_curve ? '' : ' · not calibrated' }}
+            </span>
             <span v-if="validNumber(filament.max_flow)" title="Maximum volumetric flow">
                 max {{ filament.max_flow }} mm³/s
             </span>
@@ -48,6 +51,8 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import { CfsPaCurve } from '@/types/cfs'
+import { cfsPaCurveText } from '@/plugins/cfsFilamentSettings'
 
 export interface CfsFilamentCardData {
     id?: string
@@ -61,6 +66,8 @@ export interface CfsFilamentCardData {
     pressure_advance?: number | null
     max_flow?: number | null
     spoolman_id?: number | null
+    adaptive_pa?: boolean
+    pa_curve?: CfsPaCurve | null
 }
 
 export interface CfsFilamentCardBadge {
@@ -132,6 +139,13 @@ export default class CfsFilamentCard extends Vue {
                 : ''
         const target = this.target !== null ? `target ${this.target} °C` : ''
         return [range, target].filter(Boolean).join(' · ') || 'No temperature data'
+    }
+
+    get adaptiveTitle(): string {
+        const curve = cfsPaCurveText(this.filament.pa_curve)
+        return curve
+            ? `Adaptive pressure advance: ${curve}`
+            : 'Adaptive pressure advance on, no curve yet: the printer offers to calibrate at the next idle load'
     }
 
     get temperatureHint(): string {
