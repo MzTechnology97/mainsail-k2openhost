@@ -64,6 +64,18 @@ export interface CfsFilament {
     orca_filament_id_custom?: boolean
     /** Name of the OrcaSlicer system preset with that ID, '' for a user preset. */
     orca_preset?: string
+    /** Adaptive pressure advance on for this filament (newer backend; absent = off). */
+    adaptive_pa?: boolean
+    /** Its PA curve (SET_PRESSURE_ADVANCE ADVANCE/FLOW_EXPONENT/MIN_FLOW/MAX_FLOW); absent = not calibrated. */
+    pa_curve?: CfsPaCurve | null
+}
+
+/** Adaptive pressure advance curve of a library filament: PA = advance × flow^-flow_exponent. */
+export interface CfsPaCurve {
+    advance: number
+    flow_exponent: number
+    min_flow: number
+    max_flow?: number | null
 }
 
 /** An OrcaSlicer system filament preset usable on the K2 Pro (box.orca_presets). */

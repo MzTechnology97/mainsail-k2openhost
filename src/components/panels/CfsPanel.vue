@@ -1299,7 +1299,10 @@ export default class CfsPanel extends Mixins(BaseMixin) {
     /** "PA 0.040 · 21 mm³/s": the values a load applies; sources in the tooltip. */
     slotSettingsShort(slot: CfsSlot): string {
         const parts: string[] = []
-        if (slot.pressure_advance !== null && slot.pressure_advance !== undefined)
+        const filament = slot.filament_id ? this.box.filaments?.[slot.filament_id] : undefined
+        // Adaptive PA (kalico-k2pro): a load applies the curve, or the single value until one is calibrated.
+        if (filament?.adaptive_pa && filament.pa_curve) parts.push('PA curve')
+        else if (slot.pressure_advance !== null && slot.pressure_advance !== undefined)
             parts.push(`PA ${Number(slot.pressure_advance).toFixed(3)}`)
         if (slot.max_flow !== null && slot.max_flow !== undefined) parts.push(`${Number(slot.max_flow)} mm³/s`)
         return parts.join(' · ')
